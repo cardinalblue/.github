@@ -163,6 +163,26 @@ on:
           reversible on its own: `drop_table` with a `down` that recreates the table
           restores the SCHEMA, not the rows, so it is still `one-way`.
 
+          Who triggers the write decides how to read the list above.
+
+          - **Writes whose rows the code selects**: a migration, a backfill, a rake task or
+            script (also one a person starts by hand), a job, or a callback on existing
+            traffic. Judge them as above. A bulk write there is `one-way` unless it stores
+            the previous values; printing them to a log or stdout does not count.
+          - **A new write path that runs only when an internal operator calls it with the
+            records to change**: an admin or CMS endpoint. Deploying it changes no data,
+            and a revert stops further writes. Judge whether one wrong call can be undone:
+            - `needs-a-step` — the write records the previous value in the same
+              transaction (an action log or audit row with the before state), and an
+              existing path can write it back (the same endpoint, or its mirror). Cite both
+              in the reason.
+            - `one-way` — the previous value is not recorded, or it cannot be written back:
+              a deleted record whose id other rows reference, purged stored files, a sent
+              push or email, or a write to a third party.
+            `update_all` or `delete_all` inside such a path is a candidate, not a verdict.
+            A write that end users of the app trigger is not an operator path: judge it as
+            above.
+
           One case sits on `detectability` rather than reversibility: a non-concurrent
           `add_index` is undone by a revert, but it holds a write lock on the table for the
           length of the deploy. Say so in the reason and judge the blast radius by how
