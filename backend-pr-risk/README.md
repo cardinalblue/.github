@@ -15,8 +15,32 @@ It is **not** a reviewer. It never reports a bug, a style point, a suggestion or
 | axis | 🟢 | 🟡 | 🔴 |
 |---|---|---|---|
 | **Blast radius** — who is exposed on deploy | `internal` — nothing user-visible changes | `feature` — one endpoint or flow | `wide` — every request, boot config, authz, or a cross-service contract |
-| **Reversibility** — what it takes to undo | `revert-clean` — revert and redeploy | `needs-a-step` — rebuild an index, set a variable, order against a client release | `one-way` — destructive migration, bulk write, sent push, deleted object |
+| **Reversibility** — what it takes to undo | `revert-clean` — revert and redeploy | `needs-a-step` — rebuild an index, set a variable, order against a client release, write back a logged previous value | `one-way` — destructive migration, a bulk write the code selects, sent push, deleted object |
 | **Detectability** — how fast we find out | `immediate` — raises, or is obviously wrong | `delayed` — needs real traffic; visible in hours | `metrics-only` — a wrong result still looks plausible |
+
+### Who chooses the rows
+
+A bulk write means different things depending on who picks the rows it changes.
+
+- **The code picks them**: a migration, a backfill, a rake task (also one a person starts by
+  hand), a job or a callback. Deploying or running it changes data no one asked for row by
+  row, so a bulk write there is `one-way` unless it stores the previous values.
+- **An internal operator picks them**: an admin or CMS endpoint that writes the records the
+  caller sends. Deploying it changes nothing, and a revert stops further writes. What
+  matters is whether one wrong call can be undone. When the write logs the before state in
+  the same transaction and an existing endpoint can write it back, it is `needs-a-step`.
+  When the before state is not kept, or cannot be written back (purged files, a deleted id
+  others reference, a sent push), it is `one-way`.
+
+Before this rule, the CMS endpoints that CMS-R calls got all three values for the same
+kind of change, depending on whether `update_all` appeared in the diff: a logged reorder
+was `revert-clean` on one PR and `one-way` on the next (pic-collage-stickers#1777, #1807,
+#1859). A dry run over 19 PRs, three runs each, matched a code-read expectation in 33 of
+57 runs before and 54 of 57 after, and kept every migration, backfill, sent email and
+purged-file delete at `one-way`.
+
+A consequence: an operator write path is never `revert-clean`, because a wrong save is not
+undone by a revert. Such PRs are Medium at least, never Low.
 
 ## The level
 
